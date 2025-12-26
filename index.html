@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Timber Logs Manager</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+
+    <style>
+        body { background:#f5f7fa; padding-bottom:100px; font-family:Segoe UI; }
+        .card-custom{ background:#fff; border-radius:15px; padding:16px; margin-bottom:15px; box-shadow:0 3px 8px rgba(0,0,0,0.1); }
+        .log-row{ display:flex; justify-content:space-between; align-items:center; background:white; padding:10px; margin-bottom:8px; border-radius:10px; border:1px solid #ddd; }
+        .log-row.pinned{ border:2px solid #0ea5e9; background:#e0f5ff; }
+        .quick-girth-btn { padding:8px 13px; background:#f0f0f0; border-radius:8px; border:1px solid #ddd; font-size:0.9rem; }
+        .quick-girth-btn:active{ background:#d0e9ff; }
+        .bottom-nav{ position:fixed; bottom:0; left:0; right:0; height:70px; background:white; border-top:1px solid #ccc; display:flex; justify-content:space-around; align-items:center; box-shadow:0 -2px 6px rgba(0,0,0,0.12); }
+        .bottom-nav button{ background:none; border:none; color:#444; font-size:0.85rem; text-align:center; }
+        .bottom-nav button i{ font-size:1.3rem; display:block; }
+
+        @keyframes flashAdd {
+            from { background:#d1fae5; }
+            to { background:white; }
+        }
+        .log-row.newly-added {
+            animation: flashAdd 0.6s ease;
+        }
+        .line-badge { background: #3b82f6; color: white; padding: 2px 8px; border-radius: 5px; font-size: 0.8rem; }
+    </style>
+</head>
+<body>
+
+<div class="app-header text-center p-3 text-white" style="background:linear-gradient(135deg,#3b82f6,#9333ea);border-bottom-left-radius:20px;border-bottom-right-radius:20px;">
+    <h2>🪵 Wooden Log Volume Calculator</h2>
+    <p>Calculate and track the volume of your wooden logs with precision</p>
+</div>
+
+<div class="container mt-3">
+
+    <div class="card card-custom">
+        <h5><i class="bi bi-person-badge"></i> Supplier</h5>
+        <input id="supplierName" class="form-control mb-2" placeholder="Supplier Name *">
+        <input id="vehicleNumber" class="form-control mb-2" placeholder="Vehicle Number *">
+        <input id="driverName" class="form-control mb-2" placeholder="Driver Name *">
+        <select id="logType" class="form-select mb-3">
+            <option value="">Log Type (optional)</option>
+            <option>Fras</option>
+            <option>Brran</option>
+            <option>Yedd</option>
+        </select>
+        <div class="d-flex gap-2">
+            <button class="btn btn-success w-50" id="saveSupplierBtn">Save</button>
+            <button class="btn btn-warning w-50" id="editSupplierBtn" disabled>Edit</button>
+        </div>
+    </div>
+
+    <div class="card card-custom">
+        <h5><i class="bi bi-arrows-fullscreen"></i> Log Height</h5>
+        <div class="row g-2">
+            <div class="col-6"><select id="heightFeet" class="form-select"><option value="">Feet</option></select></div>
+            <div class="col-6"><select id="heightInches" class="form-select"><option value="">Inches</option></select></div>
+        </div>
+        <button class="btn btn-primary w-100 mt-3" id="applyHeightBtn">Apply Height</button>
+        <div class="alert alert-info text-center mt-3 selected-height-card">Current Height: --</div>
+    </div>
+
+    <div class="card card-custom">
+        <h5><i class="bi bi-rulers"></i> Add Log</h5>
+        <div class="d-flex gap-2 flex-wrap mb-2" id="quickGirthContainer"></div>
+
+        <div class="input-group mb-3">
+            <input type="number" id="girthInput" class="form-control" placeholder="Enter girth (inches)">
+            <button class="btn btn-outline-secondary" onclick="clearGirth()">Clear</button>
+        </div>
+
+        <button class="btn btn-success w-100" id="addLogBtn">Add Log</button>
+    </div>
+
+    <div class="card card-custom">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h5><i class="bi bi-table"></i> Current Line Logs</h5>
+            <span class="badge bg-secondary" id="currentLineLabel">Line 1</span>
+        </div>
+        <div id="logsContainer"></div>
+        <button class="btn btn-info w-100 mt-3 text-white fw-bold" onclick="finishLine()" id="finishLineBtn"><i class="bi bi-plus-circle"></i> Finish Current Line</button>
+        <div class="row g-2 mt-1">
+            <div class="col-6"><button class="btn btn-secondary w-100" onclick="undoDelete()">Undo Delete</button></div>
+            <div class="col-6"><button class="btn btn-danger w-100" onclick="clearAllLogs()">Clear All</button></div>
+        </div>
+    </div>
+
+    <div class="card card-custom" id="lineSummaryCard" style="display:none;">
+        <h5><i class="bi bi-layers"></i> Finished Lines Summary</h5>
+        <div class="table-responsive">
+            <table class="table table-bordered table-sm text-center">
+                <thead class="table-light">
+                    <tr>
+                        <th>Line</th>
+                        <th>Logs</th>
+                        <th>Volume</th>
+                    </tr>
+                </thead>
+                <tbody id="lineSummaryBody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card card-custom text-center">
+        <h5><i class="bi bi-cash-stack"></i> Grand Total Volume</h5>
+        <h3 id="totalVolume" class="text-success">0.00</h3>
+        <small class="text-muted" id="grandTotalLabel">Current + Finished Lines</small>
+    </div>
+
+    <div class="card card-custom" id="summaryCard">
+        <h5><i class="bi bi-graph-up"></i> Full Stats (All Lines)</h5>
+        <table class="table table-sm">
+            <tr><th>Total Logs</th><td id="sumCount">0</td></tr>
+            <tr><th>Average Girth</th><td id="sumAvgGirth">0</td></tr>
+            <tr><th>Max Girth</th><td id="sumMaxGirth">0</td></tr>
+            <tr><th>Min Girth</th><td id="sumMinGirth">0</td></tr>
+        </table>
+    </div>
+
+</div>
+
+<div class="bottom-nav">
+    <button onclick="scrollToTop()"><i class="bi bi-house"></i>Home</button>
+    <button onclick="goToLogs()"><i class="bi bi-list-ul"></i>Logs</button>
+    <button onclick="goToSummary()"><i class="bi bi-bar-chart"></i>Summary</button>
+    <button id="downloadPdfBtn"><i class="bi bi-file-earmark-pdf"></i>PDF</button>
+</div>
+
+<script>
+    let logs = []; // Current active logs
+    let finishedLines = []; // Array of { lineNum, logs: [], totalVol }
+    let currentHeight = null;
+    let supplierSaved = false;
+    let heightApplied = false;
+
+    let lastDeletedLog = null;
+    let lastAddedIndex = null;
+
+    /* Populate Height Selects */
+    for(let i=1; i<=30; i++) document.getElementById('heightFeet').innerHTML += `<option>${i}</option>`;
+    for(let i=0; i<12; i++) document.getElementById('heightInches').innerHTML += `<option>${i}</option>`;
+
+    /* Supplier Logic */
+    const saveSupplierBtn = document.getElementById('saveSupplierBtn');
+    const editSupplierBtn = document.getElementById('editSupplierBtn');
+    const supplierFields = ['supplierName', 'vehicleNumber', 'driverName', 'logType'];
+
+    saveSupplierBtn.onclick = () => {
+        if(!document.getElementById('supplierName').value || !document.getElementById('vehicleNumber').value || !document.getElementById('driverName').value){
+            alert("Fill all supplier fields"); return;
+        }
+        supplierFields.forEach(id => document.getElementById(id).disabled = true);
+        editSupplierBtn.disabled = false; saveSupplierBtn.disabled = true;
+        supplierSaved = true;
+    };
+
+    editSupplierBtn.onclick = () => {
+        supplierFields.forEach(id => document.getElementById(id).disabled = false);
+        saveSupplierBtn.disabled = false; editSupplierBtn.disabled = true;
+        supplierSaved = false;
+    };
+
+    /* Quick Girth Buttons */
+    const quickGirthContainer = document.getElementById('quickGirthContainer');
+    const girthInput = document.getElementById('girthInput');
+    for(let g=16; g<=45; g++){
+        const btn = document.createElement("button");
+        btn.className = "quick-girth-btn";
+        btn.textContent = g;
+        btn.disabled = true;
+        btn.onclick = () => girthInput.value = g;
+        quickGirthContainer.appendChild(btn);
+    }
+    function setQuickButtons(en){
+        quickGirthContainer.querySelectorAll("button").forEach(b => b.disabled = !en);
+    }
+
+    /* Height Logic */
+    document.getElementById('heightFeet').onchange = document.getElementById('heightInches').onchange = () => {
+        if(currentHeight){
+            heightApplied = false;
+            document.querySelector(".selected-height-card").textContent = "Height changed! Apply to continue";
+            girthInput.disabled = true;
+            document.getElementById('addLogBtn').disabled = true;
+            setQuickButtons(false);
+        }
+    };
+
+    document.getElementById('applyHeightBtn').onclick = () => {
+        const ft = document.getElementById('heightFeet').value;
+        if(!ft){ alert("Select height"); return; }
+        currentHeight = { feet: +ft, inches: +document.getElementById('heightInches').value || 0 };
+        document.querySelector(".selected-height-card").textContent = `Current Height: ${currentHeight.feet}' ${currentHeight.inches}"`;
+        heightApplied = true;
+        girthInput.disabled = false;
+        document.getElementById('addLogBtn').disabled = false;
+        setQuickButtons(true);
+    };
+
+    /* Volume Formula */
+    function calculateVolume(g, f, i){
+        let ht = f + i/12;
+        let q = g/4;
+        return Math.floor((((q*q)/144)*ht + 1e-9)*100)/100;
+    }
+
+    /* Log Management */
+    function addLog(){
+        if(!currentHeight){ alert("Apply height first"); return; }
+        let g = parseFloat(girthInput.value); 
+        if(!g){ alert("Enter girth"); return; }
+        
+        logs.push({
+            pinned: false, 
+            feet: currentHeight.feet, 
+            inches: currentHeight.inches, 
+            girth: g, 
+            volume: calculateVolume(g, currentHeight.feet, currentHeight.inches)
+        });
+        
+        lastAddedIndex = logs.length - 1;
+        girthInput.value = "";
+        renderLogs(); updateSummary();
+    }
+    document.getElementById('addLogBtn').onclick = addLog;
+
+    girthInput.addEventListener("keydown", e => { if(e.key === "Enter") addLog(); });
+
+    function renderLogs(){
+        const container = document.getElementById('logsContainer');
+        container.innerHTML = "";
+        logs.forEach((l, i) => {
+            let row = document.createElement("div");
+            row.className = "log-row " + (l.pinned ? "pinned" : "") + (i === lastAddedIndex ? " newly-added" : "");
+            row.innerHTML = `<div><b>${l.feet}' ${l.inches}"</b> | G: ${l.girth} | V: ${l.volume}</div>
+                <div class="d-flex gap-2">
+                    <button class="btn btn-sm btn-outline-primary" onclick="editLog(${i})"><i class="bi bi-pencil"></i></button>
+                    <button class="btn btn-sm btn-outline-danger" onclick="deleteLog(${i})"><i class="bi bi-trash"></i></button>
+                    <button class="btn btn-sm btn-outline-warning" onclick="togglePin(${i})"><i class="bi bi-pin"></i></button>
+                </div>`;
+            container.appendChild(row);
+        });
+        lastAddedIndex = null;
+    }
+
+    function deleteLog(i){
+        lastDeletedLog = logs[i];
+        logs.splice(i, 1);
+        renderLogs(); updateSummary();
+    }
+
+    function undoDelete(){
+        if(!lastDeletedLog){ alert("Nothing to undo"); return; }
+        logs.push(lastDeletedLog);
+        lastDeletedLog = null;
+        renderLogs(); updateSummary();
+    }
+
+    function clearAllLogs(){
+        if(!confirm("Clear all logs and reset lines?")) return;
+        logs = [];
+        finishedLines = [];
+        document.getElementById('lineSummaryCard').style.display = "none";
+        document.getElementById('lineSummaryBody').innerHTML = "";
+        document.getElementById('currentLineLabel').textContent = "Line 1";
+        renderLogs(); updateSummary();
+    }
+
+    function clearGirth(){ girthInput.value = ""; girthInput.focus(); }
+    function togglePin(i){ logs[i].pinned = !logs[i].pinned; renderLogs(); }
+
+    function editLog(i){
+        let l = logs[i];
+        let popup = document.createElement("div");
+        popup.innerHTML = `<div style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:9999;">
+            <div style="background:#fff;padding:20px;border-radius:10px;width:90%;max-width:300px;">
+                <h5>Edit Log</h5>
+                <input id="editFeet" class="form-control mb-2" value="${l.feet}" placeholder="Feet">
+                <input id="editInches" class="form-control mb-2" value="${l.inches}" placeholder="Inches">
+                <input id="editGirth" class="form-control mb-2" value="${l.girth}" placeholder="Girth">
+                <div class="d-flex gap-2">
+                    <button class="btn btn-success w-50" id="saveEditBtn">Save</button>
+                    <button class="btn btn-secondary w-50" id="cancelEditBtn">Cancel</button>
+                </div>
+            </div>
+        </div>`;
+        document.body.appendChild(popup);
+        document.getElementById('cancelEditBtn').onclick = () => popup.remove();
+        document.getElementById('saveEditBtn').onclick = () => {
+            l.feet = +document.getElementById('editFeet').value;
+            l.inches = +document.getElementById('editInches').value;
+            l.girth = +document.getElementById('editGirth').value;
+            l.volume = calculateVolume(l.girth, l.feet, l.inches);
+            popup.remove(); renderLogs(); updateSummary();
+        };
+    }
+
+    /* NEW FEATURE: Line Logic */
+    function finishLine(){
+        if(logs.length === 0){ alert("Add logs to this line first"); return; }
+        
+        const lineTotalVol = logs.reduce((s, l) => s + l.volume, 0);
+        finishedLines.push({
+            lineNum: finishedLines.length + 1,
+            logs: [...logs],
+            totalVol: lineTotalVol
+        });
+
+        // Update UI Table
+        document.getElementById('lineSummaryCard').style.display = "block";
+        const row = `<tr><td>${finishedLines.length}</td><td>${logs.length}</td><td>${lineTotalVol.toFixed(2)}</td></tr>`;
+        document.getElementById('lineSummaryBody').innerHTML += row;
+
+        // Reset for next line
+        logs = [];
+        document.getElementById('currentLineLabel').textContent = `Line ${finishedLines.length + 1}`;
+        renderLogs();
+        updateSummary();
+        alert(`Line ${finishedLines.length} saved successfully!`);
+    }
+
+    /* Summary Logic (Global) */
+    function updateSummary(){
+        // Get all logs across finished lines + current active logs
+        const allLogs = finishedLines.flatMap(f => f.logs).concat(logs);
+        
+        let count = allLogs.length;
+        let volume = allLogs.reduce((s, l) => s + l.volume, 0);
+        
+        document.getElementById('sumCount').textContent = count;
+        document.getElementById('totalVolume').textContent = volume.toFixed(2);
+        
+        let girths = allLogs.map(l => l.girth);
+        document.getElementById('sumAvgGirth').textContent = count ? (girths.reduce((a, b) => a+b, 0)/count).toFixed(2) : 0;
+        document.getElementById('sumMaxGirth').textContent = count ? Math.max(...girths) : 0;
+        document.getElementById('sumMinGirth').textContent = count ? Math.min(...girths) : 0;
+    }
+
+    /* PDF EXPORT (Unchanged Logic - Exports all individuals) */
+    document.getElementById('downloadPdfBtn').onclick = () => {
+        if(!supplierSaved){ alert("Save supplier details first"); return; }
+        const allLogs = finishedLines.flatMap(f => f.logs).concat(logs);
+        if(allLogs.length == 0){ alert("Add at least one log before exporting"); return; }
+
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF(); let y = 20;
+
+        doc.setFontSize(16); doc.text("Bhat Wood and Timber Suppliers", 105, y, {align:'center'}); y += 7;
+        doc.setFontSize(12); doc.text("Prop. Mukhtar Ahmad Bhat", 105, y, {align:'center'}); y += 6;
+        doc.text("Contact: 9596663402", 105, y, {align:'center'}); y += 6;
+        doc.text("Banimullah Kulgam, J&K", 105, y, {align:'center'}); y += 10;
+
+        doc.text(`Supplier: ${document.getElementById('supplierName').value}`, 14, y);
+        doc.text(`Vehicle: ${document.getElementById('vehicleNumber').value}`, 130, y); y += 6;
+        doc.text(`Driver: ${document.getElementById('driverName').value}`, 14, y);
+        doc.text(`Log Type: ${document.getElementById('logType').value || "N/A"}`, 130, y); y += 6;
+        doc.text(`Date: ${new Date().toLocaleDateString()}`, 14, y); y += 10;
+
+        const rows = allLogs.map((l, i) => [i + 1, `${l.feet}' ${l.inches}"`, l.girth, l.volume]);
+        doc.autoTable({ startY: y, head: [["S.No", "Height", "Girth", "Volume"]], body: rows });
+        
+        y = doc.lastAutoTable.finalY + 10;
+        doc.text(`Total Volume: ${document.getElementById('totalVolume').textContent} cu.ft`, 14, y);
+
+        doc.save("timber_logs.pdf");
+    };
+
+    /* Navigation */
+    function scrollToTop(){ window.scrollTo({top:0, behavior:"smooth"}); }
+    function goToLogs(){ document.getElementById('logsContainer').scrollIntoView({behavior:"smooth"}); }
+    function goToSummary(){ document.getElementById('summaryCard').scrollIntoView({behavior:"smooth"}); }
+
+</script>
+</body>
+</html>
